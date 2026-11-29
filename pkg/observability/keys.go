@@ -25,4 +25,6 @@ const (
 	Operation               = "operation"
 	OperationListSandbox    = "list.sandbox"
 	OperationListCheckpoint = "list.checkpoint"
+
+	NodeID = "node.id"
 )
