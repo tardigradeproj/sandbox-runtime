@@ -21,13 +21,23 @@ func TestPostgres_Get(t *testing.T) {
 		{
 			name: "gets and unmarshals successfully",
 			obj:  &fakeObject{kind: "node", id: "n1"},
-			row:  fakeRow{data: []byte(`{"extra":"hello"}`)},
+			row:  fakeRow{data: []byte(`{"extra":"hello"}`), version: 7},
 			check: func(t *testing.T, db *fakeDB, obj *fakeObject, err error) {
 				require.NoError(t, err)
 				assert.Equal(t, "hello", obj.Extra)
+				assert.Equal(t, int64(7), obj.GetStateVersion())
 				require.Len(t, db.queryRowCalls, 1)
 				assert.Contains(t, db.queryRowCalls[0].sql, "node")
 				assert.Equal(t, []any{"n1"}, db.queryRowCalls[0].args)
+			},
+		},
+		{
+			name: "the state_version column wins over anything embedded in data",
+			obj:  &fakeObject{kind: "node", id: "n1", stateVersion: 1},
+			row:  fakeRow{data: []byte(`{"extra":"stale write"}`), version: 9},
+			check: func(t *testing.T, db *fakeDB, obj *fakeObject, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, int64(9), obj.GetStateVersion())
 			},
 		},
 		{
@@ -90,12 +100,19 @@ func TestPostgres_List(t *testing.T) {
 		{
 			name: "lists every row for the kind",
 			list: &fakeObjectList{kind: "node"},
-			rows: newFakeRows(json.RawMessage(`{"a":1}`), json.RawMessage(`{"b":2}`)),
+			rows: &fakeRows{
+				data:      []json.RawMessage{json.RawMessage(`{"a":1}`), json.RawMessage(`{"b":2}`)},
+				versions:  []int64{3, 4},
+				pos:       -1,
+				scanErrAt: -1,
+			},
 			check: func(t *testing.T, db *fakeDB, list *fakeObjectList, err error) {
 				require.NoError(t, err)
 				require.Len(t, list.items, 2)
-				assert.JSONEq(t, `{"a":1}`, string(list.items[0]))
-				assert.JSONEq(t, `{"b":2}`, string(list.items[1]))
+				assert.JSONEq(t, `{"a":1}`, string(list.items[0].Data))
+				assert.Equal(t, int64(3), list.items[0].StateVersion)
+				assert.JSONEq(t, `{"b":2}`, string(list.items[1].Data))
+				assert.Equal(t, int64(4), list.items[1].StateVersion)
 				require.Len(t, db.queryCalls, 1)
 				assert.Contains(t, db.queryCalls[0].sql, "node")
 			},

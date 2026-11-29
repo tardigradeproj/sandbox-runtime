@@ -128,12 +128,13 @@ type NodeList struct {
 
 func (NodeList) Kind() string { return "node" }
 
-func (l *NodeList) UnmarshalItems(items []json.RawMessage) error {
-	l.Items = make([]Node, len(items))
-	for i, raw := range items {
-		if err := json.Unmarshal(raw, &l.Items[i]); err != nil {
+func (l *NodeList) UnmarshalItems(rows []api.Row) error {
+	l.Items = make([]Node, len(rows))
+	for i, row := range rows {
+		if err := json.Unmarshal(row.Data, &l.Items[i]); err != nil {
 			return err
 		}
+		l.Items[i].SetStateVersion(row.StateVersion)
 	}
 	return nil
 }

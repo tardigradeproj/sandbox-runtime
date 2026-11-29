@@ -35,8 +35,9 @@ type Postgres struct {
 }
 
 // Open creates a connection pool for dsn and applies any pending
-// migrations before returning. g is where every successful write gets
-// enqueued to.
+// migrations -- this package's own, plus River's own schema via
+// gate.MigrateRiver -- before returning. g is where every successful
+// write gets enqueued to.
 func Open(ctx context.Context, dsn string, g gate.Gate) (*Postgres, error) {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
@@ -51,6 +52,10 @@ func Open(ctx context.Context, dsn string, g gate.Gate) (*Postgres, error) {
 	if err := p.migrate(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("storage: migrate: %w", err)
+	}
+	if err := gate.MigrateRiver(ctx, pool); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("storage: migrate river: %w", err)
 	}
 	return p, nil
 }

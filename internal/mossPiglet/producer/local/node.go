@@ -1,6 +1,6 @@
 //go:build linux
 
-package node
+package local
 
 import (
 	"context"
@@ -13,8 +13,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/cfg"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/node/typ"
+	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/node"
+	nodetyp "github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/node/typ"
 	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
 	v1 "github.com/tardigradeproj/sandbox-runtime/pkg/api/runtime/v1"
 	"golang.org/x/sys/unix"
@@ -30,23 +33,23 @@ const (
 	diskPressureThresholdRatio   = 0.10
 )
 
-// Producer gathers a NodeStatus for this machine: host-level facts (CPU,
+// Collector gathers a NodeStatus for this machine: host-level facts (CPU,
 // memory, storage, kernel/OS identity) combined with what the local
 // backbone daemon reports about sandboxes already running on it, via
 // runtime. Identity (ID, Labels) isn't observed -- it comes from cfg,
 // this node's own config file.
-type Producer struct {
+type Collector struct {
 	cfg     *cfg.Settings
 	runtime v1.RuntimeServiceClient
 	rootfs  v1.RootFSServiceClient
 	reader  api.Reader
 }
 
-func NewProducer(settings *cfg.Settings, runtime v1.RuntimeServiceClient, rootfs v1.RootFSServiceClient, reader api.Reader) *Producer {
-	return &Producer{cfg: settings, runtime: runtime, rootfs: rootfs, reader: reader}
+func NewCollector(settings *cfg.Settings, runtime v1.RuntimeServiceClient, rootfs v1.RootFSServiceClient, reader api.Reader) *Collector {
+	return &Collector{cfg: settings, runtime: runtime, rootfs: rootfs, reader: reader}
 }
 
-// Produce gathers a fresh NodeStatus: identity from cfg, everything else
+// Collect gathers a fresh NodeStatus: identity from cfg, everything else
 // from the host and from runtime. It's a stateless snapshot -- JoinedAt
 // and condition transition times are left for whoever persists successive
 // NodeStatus values to fill in by diffing against what's already stored.
@@ -55,13 +58,13 @@ func NewProducer(settings *cfg.Settings, runtime v1.RuntimeServiceClient, rootfs
 // backbone daemon being briefly unreachable for ListSandbox) doesn't
 // prevent the others from being reported; setter errors are reflected in
 // the Ready condition and also returned, joined, to the caller.
-func (p *Producer) Produce(ctx context.Context) (typ.Node, error) {
+func (p *Collector) Collect(ctx context.Context) (nodetyp.Node, error) {
 	now := time.Now()
-	var status typ.Node
+	var status nodetyp.Node
 
 	setters := []struct {
 		name string
-		fn   func(context.Context, *typ.Node) error
+		fn   func(context.Context, *nodetyp.Node) error
 	}{
 		{"identity", p.setIdentity},
 		{"internal_address", p.setInternalAddress},
@@ -82,7 +85,7 @@ func (p *Producer) Produce(ctx context.Context) (typ.Node, error) {
 	return status, errors.Join(errs...)
 }
 
-func (p *Producer) setIdentity(_ context.Context, status *typ.Node) error {
+func (p *Collector) setIdentity(_ context.Context, status *nodetyp.Node) error {
 	status.ID = p.cfg.GetNodeID()
 	status.Labels = p.cfg.Labels
 
@@ -90,14 +93,14 @@ func (p *Producer) setIdentity(_ context.Context, status *typ.Node) error {
 	if err != nil {
 		return fmt.Errorf("hostname: %w", err)
 	}
-	status.Addresses = append(status.Addresses, typ.Address{Type: typ.AddressHostname, Address: hostname})
+	status.Addresses = append(status.Addresses, nodetyp.Address{Type: nodetyp.AddressHostname, Address: hostname})
 
 	var uts unix.Utsname
 	if err := unix.Uname(&uts); err != nil {
 		return fmt.Errorf("uname: %w", err)
 	}
 
-	status.NodeInfo = typ.SystemInfo{
+	status.NodeInfo = nodetyp.SystemInfo{
 		MachineID:       machineID(),
 		KernelVersion:   unix.ByteSliceToString(uts.Release[:]),
 		OperatingSystem: runtime.GOOS,
@@ -110,7 +113,7 @@ func (p *Producer) setIdentity(_ context.Context, status *typ.Node) error {
 // setInternalAddress finds the address this node would be reached at by
 // asking the kernel's routing table which local address it would use to
 // reach a public one -- no packet is actually sent.
-func (p *Producer) setInternalAddress(_ context.Context, status *typ.Node) error {
+func (p *Collector) setInternalAddress(_ context.Context, status *nodetyp.Node) error {
 	conn, err := net.Dial("udp", "8.8.8.8:80")
 	if err != nil {
 		return fmt.Errorf("determine internal address: %w", err)
@@ -122,11 +125,11 @@ func (p *Producer) setInternalAddress(_ context.Context, status *typ.Node) error
 		return fmt.Errorf("determine internal address: unexpected local addr type %T", conn.LocalAddr())
 	}
 
-	status.Addresses = append(status.Addresses, typ.Address{Type: typ.AddressInternalIP, Address: udpAddr.IP.String()})
+	status.Addresses = append(status.Addresses, nodetyp.Address{Type: nodetyp.AddressInternalIP, Address: udpAddr.IP.String()})
 	return nil
 }
 
-func (p *Producer) setCapacity(_ context.Context, status *typ.Node) error {
+func (p *Collector) setCapacity(_ context.Context, status *nodetyp.Node) error {
 	var si unix.Sysinfo_t
 	if err := unix.Sysinfo(&si); err != nil {
 		return fmt.Errorf("sysinfo: %w", err)
@@ -139,7 +142,7 @@ func (p *Producer) setCapacity(_ context.Context, status *typ.Node) error {
 	}
 	storageBytes := int64(sfs.Blocks) * sfs.Bsize
 
-	status.Capacity = typ.Resources{
+	status.Capacity = nodetyp.Resources{
 		Cpu:          float64(runtime.NumCPU()),
 		MemoryBytes:  memoryBytes,
 		StorageBytes: storageBytes,
@@ -151,13 +154,13 @@ func (p *Producer) setCapacity(_ context.Context, status *typ.Node) error {
 // backbone currently reports as running has reserved, derived from
 // ListSandbox rather than a separately tracked counter so it can't drift
 // from what's actually running.
-func (p *Producer) setAllocatable(ctx context.Context, status *typ.Node) error {
+func (p *Collector) setAllocatable(ctx context.Context, status *nodetyp.Node) error {
 	resp, err := p.runtime.ListSandbox(ctx, &v1.ListSandboxRequest{})
 	if err != nil {
 		return fmt.Errorf("list sandbox: %w", err)
 	}
 
-	var reserved typ.Resources
+	var reserved nodetyp.Resources
 	for _, sandbox := range resp.GetSandbox() {
 		res := sandbox.GetConfig().GetResources()
 		reserved.Cpu += res.GetCpu()
@@ -165,7 +168,7 @@ func (p *Producer) setAllocatable(ctx context.Context, status *typ.Node) error {
 		reserved.StorageBytes += res.GetStorageBytes()
 	}
 
-	status.Allocatable = typ.Resources{
+	status.Allocatable = nodetyp.Resources{
 		Cpu:          max(0, status.Capacity.Cpu-reserved.Cpu),
 		MemoryBytes:  max(0, status.Capacity.MemoryBytes-reserved.MemoryBytes),
 		StorageBytes: max(0, status.Capacity.StorageBytes-reserved.StorageBytes),
@@ -176,15 +179,15 @@ func (p *Producer) setAllocatable(ctx context.Context, status *typ.Node) error {
 // setRootFS reports every rootfs image backbone already has pulled
 // locally, so scheduling can prefer this node for a sandbox whose image
 // is already cached here.
-func (p *Producer) setRootFS(ctx context.Context, status *typ.Node) error {
+func (p *Collector) setRootFS(ctx context.Context, status *nodetyp.Node) error {
 	resp, err := p.rootfs.ListRootFS(ctx, &v1.ListRootFSRequest{})
 	if err != nil {
 		return fmt.Errorf("list rootfs: %w", err)
 	}
 
-	status.RootFS = make([]typ.RootFSImage, len(resp.GetRootfs()))
+	status.RootFS = make([]nodetyp.RootFSImage, len(resp.GetRootfs()))
 	for i, r := range resp.GetRootfs() {
-		status.RootFS[i] = typ.RootFSImage{
+		status.RootFS[i] = nodetyp.RootFSImage{
 			Names:     r.GetRepoTags(),
 			SizeBytes: int64(r.GetSize()),
 		}
@@ -192,8 +195,8 @@ func (p *Producer) setRootFS(ctx context.Context, status *typ.Node) error {
 	return nil
 }
 
-func (p *Producer) setStateVersion(ctx context.Context, status *typ.Node) error {
-	existing := new(typ.Node)
+func (p *Collector) setStateVersion(ctx context.Context, status *nodetyp.Node) error {
+	existing := new(nodetyp.Node)
 	err := p.reader.Get(ctx, api.ObjectKey(p.cfg.GetNodeID()), existing)
 	if errors.Is(err, api.ErrNotFound) {
 		return nil
@@ -222,42 +225,42 @@ func keeperVersion() string {
 	return info.Main.Version
 }
 
-func setConditions(status *typ.Node, now time.Time, errs []error) {
-	readyStatus, readyReason, readyMessage := typ.ConditionTrue, "KeeperReady", "node status gathered successfully"
+func setConditions(status *nodetyp.Node, now time.Time, errs []error) {
+	readyStatus, readyReason, readyMessage := nodetyp.ConditionTrue, "KeeperReady", "node status gathered successfully"
 	if len(errs) > 0 {
-		readyStatus, readyReason = typ.ConditionFalse, "StatusGatherFailed"
+		readyStatus, readyReason = nodetyp.ConditionFalse, "StatusGatherFailed"
 		readyMessage = errors.Join(errs...).Error()
 	}
 
-	memoryPressure, memoryReason := typ.ConditionFalse, "HasSufficientMemory"
+	memoryPressure, memoryReason := nodetyp.ConditionFalse, "HasSufficientMemory"
 	if status.Allocatable.MemoryBytes < memoryPressureThresholdBytes {
-		memoryPressure, memoryReason = typ.ConditionTrue, "MemoryPressure"
+		memoryPressure, memoryReason = nodetyp.ConditionTrue, "MemoryPressure"
 	}
 
-	diskPressure, diskReason := typ.ConditionFalse, "HasSufficientDisk"
+	diskPressure, diskReason := nodetyp.ConditionFalse, "HasSufficientDisk"
 	if status.Capacity.StorageBytes > 0 &&
 		float64(status.Allocatable.StorageBytes) < diskPressureThresholdRatio*float64(status.Capacity.StorageBytes) {
-		diskPressure, diskReason = typ.ConditionTrue, "DiskPressure"
+		diskPressure, diskReason = nodetyp.ConditionTrue, "DiskPressure"
 	}
 
-	networkUnavailable, networkReason := typ.ConditionTrue, "NoInternalAddress"
+	networkUnavailable, networkReason := nodetyp.ConditionTrue, "NoInternalAddress"
 	for _, a := range status.Addresses {
-		if a.Type == typ.AddressInternalIP {
-			networkUnavailable, networkReason = typ.ConditionFalse, "RouteCreated"
+		if a.Type == nodetyp.AddressInternalIP {
+			networkUnavailable, networkReason = nodetyp.ConditionFalse, "RouteCreated"
 			break
 		}
 	}
 
-	status.Conditions = []typ.Condition{
-		newCondition(typ.ConditionReady, readyStatus, readyReason, readyMessage, now),
-		newCondition(typ.ConditionMemoryPressure, memoryPressure, memoryReason, "", now),
-		newCondition(typ.ConditionDiskPressure, diskPressure, diskReason, "", now),
-		newCondition(typ.ConditionNetworkUnavailable, networkUnavailable, networkReason, "", now),
+	status.Conditions = []nodetyp.Condition{
+		newCondition(nodetyp.ConditionReady, readyStatus, readyReason, readyMessage, now),
+		newCondition(nodetyp.ConditionMemoryPressure, memoryPressure, memoryReason, "", now),
+		newCondition(nodetyp.ConditionDiskPressure, diskPressure, diskReason, "", now),
+		newCondition(nodetyp.ConditionNetworkUnavailable, networkUnavailable, networkReason, "", now),
 	}
 }
 
-func newCondition(kind typ.ConditionType, status typ.ConditionStatus, reason, message string, now time.Time) typ.Condition {
-	return typ.Condition{
+func newCondition(kind nodetyp.ConditionType, status nodetyp.ConditionStatus, reason, message string, now time.Time) nodetyp.Condition {
+	return nodetyp.Condition{
 		Type:               kind,
 		Status:             status,
 		Reason:             reason,
@@ -265,4 +268,33 @@ func newCondition(kind typ.ConditionType, status typ.ConditionStatus, reason, me
 		LastHeartbeatTime:  now,
 		LastTransitionTime: now,
 	}
+}
+
+// NodeHandler persists a fresh status each tick via node.Controller,
+// which diffs against what's stored so an unchanged report is a no-op.
+type NodeHandler struct {
+	collector  *Collector
+	controller *node.Controller
+	interval   time.Duration
+}
+
+func NewNodeHandler(settings *cfg.Settings, storage api.Storage, collector *Collector) *NodeHandler {
+	return &NodeHandler{
+		collector:  collector,
+		controller: &node.Controller{Storage: storage},
+		interval:   settings.GetNodeSyncInterval(),
+	}
+}
+
+func (h *NodeHandler) Name() string { return "node" }
+
+func (h *NodeHandler) Interval() time.Duration { return h.interval }
+
+func (h *NodeHandler) Sync(ctx context.Context) error {
+	status, err := h.collector.Collect(ctx)
+	if err != nil {
+		// already reflected in status's own Ready condition; still persist it.
+		logrus.WithError(err).Warn("local: node status gathered with errors")
+	}
+	return h.controller.Sync(ctx, &status)
 }

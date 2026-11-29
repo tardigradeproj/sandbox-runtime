@@ -113,12 +113,13 @@ type SandboxList struct {
 
 func (SandboxList) Kind() string { return "sandbox" }
 
-func (l *SandboxList) UnmarshalItems(items []json.RawMessage) error {
-	l.Items = make([]Sandbox, len(items))
-	for i, raw := range items {
-		if err := json.Unmarshal(raw, &l.Items[i]); err != nil {
+func (l *SandboxList) UnmarshalItems(rows []api.Row) error {
+	l.Items = make([]Sandbox, len(rows))
+	for i, row := range rows {
+		if err := json.Unmarshal(row.Data, &l.Items[i]); err != nil {
 			return err
 		}
+		l.Items[i].SetStateVersion(row.StateVersion)
 	}
 	return nil
 }

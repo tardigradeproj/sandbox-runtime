@@ -18,7 +18,9 @@ type Metadata struct {
 
 	Labels map[string]string `json:"labels"`
 
-	StateVersion int64 `json:"state_version"`
+	// StateVersion isn't serialized here -- storage's own column is the
+	// only source Get/List set it from.
+	StateVersion int64 `json:"-"`
 }
 
 func (m *Metadata) GetID() string { return m.ID }

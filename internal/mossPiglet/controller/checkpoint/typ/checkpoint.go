@@ -110,12 +110,13 @@ type CheckpointList struct {
 
 func (CheckpointList) Kind() string { return "checkpoint" }
 
-func (l *CheckpointList) UnmarshalItems(items []json.RawMessage) error {
-	l.Items = make([]Checkpoint, len(items))
-	for i, raw := range items {
-		if err := json.Unmarshal(raw, &l.Items[i]); err != nil {
+func (l *CheckpointList) UnmarshalItems(rows []api.Row) error {
+	l.Items = make([]Checkpoint, len(rows))
+	for i, row := range rows {
+		if err := json.Unmarshal(row.Data, &l.Items[i]); err != nil {
 			return err
 		}
+		l.Items[i].SetStateVersion(row.StateVersion)
 	}
 	return nil
 }

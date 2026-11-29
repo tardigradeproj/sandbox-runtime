@@ -92,49 +92,61 @@ func (o *fakeObject) DeepCopy() api.Object    { c := *o; return &c }
 func (o *fakeObject) GetStateVersion() int64  { return o.stateVersion }
 func (o *fakeObject) SetStateVersion(v int64) { o.stateVersion = v }
 
-// fakeRow is a pgx.Row returning either data or err from Scan -- data can
-// hold a []byte (a `select data from ...` row) or a bool (an `exists(...)`
-// row), matching whatever single-column query it stands in for.
+// fakeRow is a pgx.Row returning either data or err from Scan. data
+// fills the first scanned dest -- a []byte (a `select data from ...`
+// row), a bool (an `exists(...)` row), or an int64 (a `returning
+// state_version` row) -- and version, when a test sets it, fills a
+// second dest (Get's `state_version` column).
 type fakeRow struct {
-	data any
-	err  error
+	data    any
+	version int64
+	err     error
 }
 
 func (r fakeRow) Scan(dest ...any) error {
 	if r.err != nil {
 		return r.err
 	}
-	switch d := dest[0].(type) {
-	case *[]byte:
-		b, ok := r.data.([]byte)
-		if !ok {
-			return fmt.Errorf("fakeRow: data is %T, dest wants []byte", r.data)
+	for i, d := range dest {
+		v := r.data
+		if i == 1 {
+			v = r.version
 		}
-		*d = b
-	case *bool:
-		b, ok := r.data.(bool)
-		if !ok {
-			return fmt.Errorf("fakeRow: data is %T, dest wants bool", r.data)
+		switch dp := d.(type) {
+		case *[]byte:
+			b, ok := v.([]byte)
+			if !ok {
+				return fmt.Errorf("fakeRow: data is %T, dest wants []byte", v)
+			}
+			*dp = b
+		case *bool:
+			b, ok := v.(bool)
+			if !ok {
+				return fmt.Errorf("fakeRow: data is %T, dest wants bool", v)
+			}
+			*dp = b
+		case *int64:
+			n, ok := v.(int64)
+			if !ok {
+				return fmt.Errorf("fakeRow: data is %T, dest wants int64", v)
+			}
+			*dp = n
+		default:
+			return fmt.Errorf("fakeRow: unsupported scan dest %T", d)
 		}
-		*d = b
-	case *int64:
-		n, ok := r.data.(int64)
-		if !ok {
-			return fmt.Errorf("fakeRow: data is %T, dest wants int64", r.data)
-		}
-		*d = n
-	default:
-		return fmt.Errorf("fakeRow: unsupported scan dest %T", dest[0])
 	}
 	return nil
 }
 
-// fakeRows is a pgx.Rows iterating over data, optionally failing Scan at
-// scanErrAt (row index, 0-based) or reporting rowsErr once exhausted --
-// enough to exercise List's three failure points (query, scan, Err).
+// fakeRows is a pgx.Rows iterating over data (and, in parallel,
+// versions -- defaulting to 0 for every row if left unset), optionally
+// failing Scan at scanErrAt (row index, 0-based) or reporting rowsErr
+// once exhausted -- enough to exercise List's three failure points
+// (query, scan, Err).
 type fakeRows struct {
-	data []json.RawMessage
-	pos  int
+	data     []json.RawMessage
+	versions []int64
+	pos      int
 
 	scanErrAt int // -1 means never
 	scanErr   error
@@ -154,11 +166,24 @@ func (r *fakeRows) Scan(dest ...any) error {
 	if r.scanErrAt >= 0 && r.pos == r.scanErrAt {
 		return r.scanErr
 	}
-	ptr, ok := dest[0].(*[]byte)
-	if !ok {
-		return fmt.Errorf("fakeRows: unsupported scan dest %T", dest[0])
+	if len(dest) > 0 {
+		ptr, ok := dest[0].(*[]byte)
+		if !ok {
+			return fmt.Errorf("fakeRows: unsupported scan dest %T", dest[0])
+		}
+		*ptr = r.data[r.pos]
 	}
-	*ptr = r.data[r.pos]
+	if len(dest) > 1 {
+		ptr, ok := dest[1].(*int64)
+		if !ok {
+			return fmt.Errorf("fakeRows: unsupported scan dest %T", dest[1])
+		}
+		var v int64
+		if r.pos < len(r.versions) {
+			v = r.versions[r.pos]
+		}
+		*ptr = v
+	}
 	return nil
 }
 
@@ -176,17 +201,17 @@ func (r *fakeRows) TypeMap() *pgtype.Map                         { return nil }
 // without depending on a specific domain list type.
 type fakeObjectList struct {
 	kind         string
-	items        []json.RawMessage
+	items        []api.Row
 	unmarshalErr error
 }
 
 func (l *fakeObjectList) Kind() string { return l.kind }
 
-func (l *fakeObjectList) UnmarshalItems(items []json.RawMessage) error {
+func (l *fakeObjectList) UnmarshalItems(rows []api.Row) error {
 	if l.unmarshalErr != nil {
 		return l.unmarshalErr
 	}
-	l.items = items
+	l.items = rows
 	return nil
 }
 
