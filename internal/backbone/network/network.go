@@ -22,7 +22,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/tardigradeproj/sandbox-runtime/internal/cfg"
+	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/cfg"
 	v1 "github.com/tardigradeproj/sandbox-runtime/pkg/api/runtime/v1"
 	netcore "github.com/tardigradeproj/sandbox-runtime/pkg/network"
 	"google.golang.org/grpc/codes"

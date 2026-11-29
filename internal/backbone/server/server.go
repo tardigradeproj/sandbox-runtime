@@ -31,7 +31,7 @@ import (
 	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/network"
 	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/rootfs"
 	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/runtime"
-	"github.com/tardigradeproj/sandbox-runtime/internal/cfg"
+	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/cfg"
 	v1 "github.com/tardigradeproj/sandbox-runtime/pkg/api/runtime/v1"
 	"github.com/tardigradeproj/sandbox-runtime/pkg/filesystem/store"
 )
