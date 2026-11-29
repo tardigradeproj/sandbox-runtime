@@ -1,8 +1,8 @@
-# Reader/Writer storage interface + Postgres backing for mossPiglet
+# Reader/Writer storage interface + Postgres backing for farm
 
 ## Context
 
-`internal/mossPiglet/controller/node/node_status_controller.go` has a River
+`internal/farm/controller/node/node_status_controller.go` has a River
 worker (`Controller`) meant to persist each `typ.Node` job it processes,
 but `Work` is still a stub and the file doesn't compile as-is. This plan
 settles on mirroring `sigs.k8s.io/controller-runtime`'s own
@@ -40,7 +40,7 @@ rather than a bespoke upsert method.
 
 ## Approach
 
-### 1. `internal/mossPiglet/storage/storage.go` (new)
+### 1. `internal/farm/storage/storage.go` (new)
 
 Interfaces and supporting types only — no Postgres import, so a future
 fake/in-memory implementation costs nothing.
@@ -120,7 +120,7 @@ are empty structs) — the `opts ...XOption` parameters exist to match the
 requested shape and leave room to grow; nothing currently needs them
 populated.
 
-### 2. `internal/mossPiglet/storage/postgres.go` (new)
+### 2. `internal/farm/storage/postgres.go` (new)
 
 ```go
 package storage
@@ -210,7 +210,7 @@ take their column defaults on insert); `Update` never touches
 `created_at` at all — preserved forever, for every kind, with no
 kind-specific code anywhere.
 
-### 3. `internal/mossPiglet/storage/migrate.go` + `migrations/0001_create_node.sql` (new)
+### 3. `internal/farm/storage/migrate.go` + `migrations/0001_create_node.sql` (new)
 
 Same hand-rolled embedded-SQL migration runner as earlier passes of this
 plan (`schema_migrations` tracking table, filenames applied in sorted
@@ -229,7 +229,7 @@ create table node (
 A future kind (e.g. `resource`) just adds `0002_create_resource.sql` with
 the identical shape under a different table name.
 
-### 4. `internal/mossPiglet/controller/node/typ/status.go` (modify)
+### 4. `internal/farm/controller/node/typ/status.go` (modify)
 
 - Add `func (n Node) GetID() string { return n.ID }` — named `GetID`, not
   `ID`, since a method can't share a name with an exported field on the
@@ -260,7 +260,7 @@ the identical shape under a different table name.
 `typ` does not import `storage` — `Node`/`NodeList` satisfy
 `storage.Object`/`storage.ObjectList` structurally.
 
-### 5. `internal/mossPiglet/controller/node/node_status_controller.go` (modify)
+### 5. `internal/farm/controller/node/node_status_controller.go` (modify)
 
 ```go
 type Controller struct {
@@ -278,11 +278,11 @@ func (c *Controller) Work(ctx context.Context, job *river.Job[typ.Node]) error {
 River registers pre-constructed worker instances, so `Storage` is a field
 set before registration, not resolved inside `Work`.
 
-### 6. `internal/mossPiglet/cfg/config.go` (modify)
+### 6. `internal/farm/cfg/config.go` (modify)
 
 Unchanged from earlier passes: add `DB string `toml:"db"`` (the Postgres
 DSN), required (`"db must be set"` if empty), mirroring the existing `ID`
-validation style. `internal/mossPiglet/storage` never imports `cfg`.
+validation style. `internal/farm/storage` never imports `cfg`.
 
 ### 7. `go.mod`
 
@@ -290,10 +290,10 @@ Add `github.com/jackc/pgx/v5 v5.11.0` to the direct `require` block —
 already fully resolved in `go.sum` and the local module cache via River's
 own dependency graph (`go get github.com/jackc/pgx/v5@v5.11.0 && go mod tidy`).
 
-### 8. `internal/mossPiglet/storage/postgres_integration_test.go` (new)
+### 8. `internal/farm/storage/postgres_integration_test.go` (new)
 
 `//go:build integration`, package `storage_test`. Skips cleanly if
-`MOSSPIGLET_TEST_DSN` is unset. Covers:
+`FARM_TEST_DSN` is unset. Covers:
 
 1. `Create` then `Get` round-trips a `typ.Node`; a second `Create` with
    the same id returns `storage.ErrAlreadyExists`.
@@ -309,8 +309,8 @@ Run locally via:
 
 ```sh
 docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:17
-export MOSSPIGLET_TEST_DSN="postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"
-go test ./internal/mossPiglet/storage/... -tags=integration -v
+export FARM_TEST_DSN="postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"
+go test ./internal/farm/storage/... -tags=integration -v
 ```
 
 Adding a `postgres` service to `.local/docker-compose.yaml` so `make
@@ -319,14 +319,14 @@ follow-up, not bundled here.
 
 ## Critical files
 
-- `internal/mossPiglet/storage/storage.go` (new)
-- `internal/mossPiglet/storage/postgres.go` (new)
-- `internal/mossPiglet/storage/migrate.go` + `migrations/0001_create_node.sql` (new)
-- `internal/mossPiglet/controller/node/typ/status.go` (modify: add `GetID`/`NodeList`, drop `JoinedAt`)
-- `internal/mossPiglet/controller/node/node_status_controller.go` (modify)
-- `internal/mossPiglet/cfg/config.go` (modify)
+- `internal/farm/storage/storage.go` (new)
+- `internal/farm/storage/postgres.go` (new)
+- `internal/farm/storage/migrate.go` + `migrations/0001_create_node.sql` (new)
+- `internal/farm/controller/node/typ/status.go` (modify: add `GetID`/`NodeList`, drop `JoinedAt`)
+- `internal/farm/controller/node/node_status_controller.go` (modify)
+- `internal/farm/cfg/config.go` (modify)
 - `go.mod` / `go.sum` (modify)
-- `internal/mossPiglet/storage/postgres_integration_test.go` (new)
+- `internal/farm/storage/postgres_integration_test.go` (new)
 
 ## Verification
 
