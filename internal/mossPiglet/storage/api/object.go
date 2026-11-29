@@ -14,6 +14,7 @@ type Object interface {
 	GetID() string
 	DeepCopy() Object
 	GetStateVersion() int64
+	SetStateVersion(v int64)
 }
 
 // ObjectList is populated in place by Reader.List: callers pass a pointer

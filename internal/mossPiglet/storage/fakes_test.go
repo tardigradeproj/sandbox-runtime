@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/gate"
 	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
 )
 
@@ -25,14 +26,15 @@ type execResult struct {
 }
 
 // fakeDB is a dbtx backed by canned responses: Exec/results for
-// writer.go, queryRow for Reader.Get, and rows/queryErr for Reader.List.
+// writer.go, queryRows for Reader.Get/Writer's RETURNING queries (consumed
+// in call order, same as results), and rows/queryErr for Reader.List.
 // Begin is never used by anything under test here.
 type fakeDB struct {
 	calls   []execCall
 	results []execResult
 
 	queryRowCalls []execCall
-	queryRow      pgx.Row
+	queryRows     []pgx.Row
 
 	queryCalls []execCall
 	rows       pgx.Rows
@@ -49,7 +51,10 @@ func (f *fakeDB) Exec(_ context.Context, sql string, args ...any) (pgconn.Comman
 
 func (f *fakeDB) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	f.queryRowCalls = append(f.queryRowCalls, execCall{sql: sql, args: args})
-	return f.queryRow
+	if i := len(f.queryRowCalls) - 1; i < len(f.queryRows) {
+		return f.queryRows[i]
+	}
+	return fakeRow{}
 }
 
 func (f *fakeDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
@@ -81,10 +86,11 @@ type fakeObject struct {
 	Extra        string `json:"extra"`
 }
 
-func (o fakeObject) Kind() string           { return o.kind }
-func (o fakeObject) GetID() string          { return o.id }
-func (o fakeObject) DeepCopy() api.Object   { return o }
-func (o fakeObject) GetStateVersion() int64 { return o.stateVersion }
+func (o *fakeObject) Kind() string            { return o.kind }
+func (o *fakeObject) GetID() string           { return o.id }
+func (o *fakeObject) DeepCopy() api.Object    { c := *o; return &c }
+func (o *fakeObject) GetStateVersion() int64  { return o.stateVersion }
+func (o *fakeObject) SetStateVersion(v int64) { o.stateVersion = v }
 
 // fakeRow is a pgx.Row returning either data or err from Scan -- data can
 // hold a []byte (a `select data from ...` row) or a bool (an `exists(...)`
@@ -111,6 +117,12 @@ func (r fakeRow) Scan(dest ...any) error {
 			return fmt.Errorf("fakeRow: data is %T, dest wants bool", r.data)
 		}
 		*d = b
+	case *int64:
+		n, ok := r.data.(int64)
+		if !ok {
+			return fmt.Errorf("fakeRow: data is %T, dest wants int64", r.data)
+		}
+		*d = n
 	default:
 		return fmt.Errorf("fakeRow: unsupported scan dest %T", dest[0])
 	}
@@ -176,4 +188,15 @@ func (l *fakeObjectList) UnmarshalItems(items []json.RawMessage) error {
 	}
 	l.items = items
 	return nil
+}
+
+// fakeGate is a gate.Gate recording every object it was asked to enqueue.
+type fakeGate struct {
+	objects []api.Object
+	err     error
+}
+
+func (g *fakeGate) Enqueue(_ context.Context, obj api.Object, _ ...gate.EnqueueOption) error {
+	g.objects = append(g.objects, obj)
+	return g.err
 }

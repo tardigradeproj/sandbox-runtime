@@ -18,11 +18,43 @@ type GetOption interface{ ApplyToGet(*GetOptions) }
 type ListOptions struct{}
 type ListOption interface{ ApplyToList(*ListOptions) }
 
-type CreateOptions struct{}
+// EnqueueHint adjusts the gate.Enqueue call a successful Create/Update
+// triggers: which queue it lands on, and whether it's deduped by id.
+type EnqueueHint struct {
+	Queue      string
+	UniqueByID bool
+}
+
+type CreateOptions struct{ EnqueueHint }
 type CreateOption interface{ ApplyToCreate(*CreateOptions) }
 
-type UpdateOptions struct{}
+type UpdateOptions struct{ EnqueueHint }
 type UpdateOption interface{ ApplyToUpdate(*UpdateOptions) }
+
+// WriteOption applies to both Create and Update.
+type WriteOption interface {
+	CreateOption
+	UpdateOption
+}
+
+type withQueue string
+
+func (q withQueue) ApplyToCreate(o *CreateOptions) { o.Queue = string(q) }
+func (q withQueue) ApplyToUpdate(o *UpdateOptions) { o.Queue = string(q) }
+
+// WithQueue routes the enqueue this write triggers onto queue, instead
+// of whatever queue it would otherwise default to.
+func WithQueue(queue string) WriteOption { return withQueue(queue) }
+
+type withUniqueByID struct{}
+
+func (withUniqueByID) ApplyToCreate(o *CreateOptions) { o.UniqueByID = true }
+func (withUniqueByID) ApplyToUpdate(o *UpdateOptions) { o.UniqueByID = true }
+
+// WithUniqueByID dedupes the enqueue this write triggers by (kind, id):
+// a duplicate for an object already in flight is absorbed rather than
+// queued again.
+func WithUniqueByID() WriteOption { return withUniqueByID{} }
 
 type DeleteOptions struct{}
 type DeleteOption interface{ ApplyToDelete(*DeleteOptions) }

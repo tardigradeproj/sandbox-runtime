@@ -38,11 +38,12 @@ const (
 type Producer struct {
 	cfg     *cfg.Settings
 	runtime v1.RuntimeServiceClient
+	rootfs  v1.RootFSServiceClient
 	reader  api.Reader
 }
 
-func NewProducer(settings *cfg.Settings, runtime v1.RuntimeServiceClient, reader api.Reader) *Producer {
-	return &Producer{cfg: settings, runtime: runtime, reader: reader}
+func NewProducer(settings *cfg.Settings, runtime v1.RuntimeServiceClient, rootfs v1.RootFSServiceClient, reader api.Reader) *Producer {
+	return &Producer{cfg: settings, runtime: runtime, rootfs: rootfs, reader: reader}
 }
 
 // Produce gathers a fresh NodeStatus: identity from cfg, everything else
@@ -66,6 +67,7 @@ func (p *Producer) Produce(ctx context.Context) (typ.Node, error) {
 		{"internal_address", p.setInternalAddress},
 		{"capacity", p.setCapacity},
 		{"allocatable", p.setAllocatable},
+		{"root_fs", p.setRootFS},
 		{"state_version", p.setStateVersion},
 	}
 
@@ -81,7 +83,7 @@ func (p *Producer) Produce(ctx context.Context) (typ.Node, error) {
 }
 
 func (p *Producer) setIdentity(_ context.Context, status *typ.Node) error {
-	status.ID = p.cfg.ID
+	status.ID = p.cfg.GetNodeID()
 	status.Labels = p.cfg.Labels
 
 	hostname, err := os.Hostname()
@@ -171,9 +173,28 @@ func (p *Producer) setAllocatable(ctx context.Context, status *typ.Node) error {
 	return nil
 }
 
+// setRootFS reports every rootfs image backbone already has pulled
+// locally, so scheduling can prefer this node for a sandbox whose image
+// is already cached here.
+func (p *Producer) setRootFS(ctx context.Context, status *typ.Node) error {
+	resp, err := p.rootfs.ListRootFS(ctx, &v1.ListRootFSRequest{})
+	if err != nil {
+		return fmt.Errorf("list rootfs: %w", err)
+	}
+
+	status.RootFS = make([]typ.RootFSImage, len(resp.GetRootfs()))
+	for i, r := range resp.GetRootfs() {
+		status.RootFS[i] = typ.RootFSImage{
+			Names:     r.GetRepoTags(),
+			SizeBytes: int64(r.GetSize()),
+		}
+	}
+	return nil
+}
+
 func (p *Producer) setStateVersion(ctx context.Context, status *typ.Node) error {
 	existing := new(typ.Node)
-	err := p.reader.Get(ctx, api.ObjectKey(p.cfg.ID), existing)
+	err := p.reader.Get(ctx, api.ObjectKey(p.cfg.GetNodeID()), existing)
 	if errors.Is(err, api.ErrNotFound) {
 		return nil
 	}

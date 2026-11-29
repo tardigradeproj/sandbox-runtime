@@ -69,7 +69,7 @@ func TestPostgres_Get(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			db := &fakeDB{queryRow: tt.row}
+			db := &fakeDB{queryRows: []pgx.Row{tt.row}}
 			p := &Postgres{pool: db}
 
 			err := p.Get(context.Background(), api.ObjectKey(tt.obj.id), tt.obj)

@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/gate"
 	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
 )
 
@@ -24,15 +25,19 @@ type dbtx interface {
 }
 
 // Postgres implements api.Storage. Every kind gets its own table (see
-// tableFor), each shaped id/data/created_at/updated_at the same way, plus
-// one shared events table for Record.
+// tableFor), each shaped id/data/created_at/updated_at/state_version the
+// same way, plus one shared events table for Record. Every successful
+// write also enqueues the written object via gate, so other consumers
+// learn about the change without having to poll for it.
 type Postgres struct {
 	pool dbtx
+	gate gate.Gate
 }
 
 // Open creates a connection pool for dsn and applies any pending
-// migrations before returning.
-func Open(ctx context.Context, dsn string) (*Postgres, error) {
+// migrations before returning. g is where every successful write gets
+// enqueued to.
+func Open(ctx context.Context, dsn string, g gate.Gate) (*Postgres, error) {
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		return nil, fmt.Errorf("storage: open: %w", err)
@@ -42,7 +47,7 @@ func Open(ctx context.Context, dsn string) (*Postgres, error) {
 		return nil, fmt.Errorf("storage: ping: %w", err)
 	}
 
-	p := &Postgres{pool: pool}
+	p := &Postgres{pool: pool, gate: g}
 	if err := p.migrate(ctx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("storage: migrate: %w", err)

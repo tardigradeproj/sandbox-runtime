@@ -11,7 +11,7 @@ import (
 func TestPostgres_Record(t *testing.T) {
 	tests := []struct {
 		name      string
-		obj       fakeObject
+		obj       *fakeObject
 		eventType string
 		message   string
 		results   []execResult
@@ -19,11 +19,11 @@ func TestPostgres_Record(t *testing.T) {
 	}{
 		{
 			name:      "records successfully",
-			obj:       fakeObject{kind: "node", id: "n1"},
+			obj:       &fakeObject{kind: "node", id: "n1"},
 			eventType: "NodeCreated",
 			message:   "node joined the fleet",
 			results:   []execResult{{tag: tagN(1)}},
-			check: func(t *testing.T, db *fakeDB, err error) {
+			check: func(t *testing.T, db *fakeDB, g *fakeGate, err error) {
 				require.NoError(t, err)
 				require.Len(t, db.calls, 1)
 				assert.Contains(t, db.calls[0].sql, "insert into events")
@@ -32,7 +32,7 @@ func TestPostgres_Record(t *testing.T) {
 		},
 		{
 			name:      "exec errors are wrapped, not swallowed",
-			obj:       fakeObject{kind: "node", id: "n1"},
+			obj:       &fakeObject{kind: "node", id: "n1"},
 			eventType: "NodeCreated",
 			message:   "node joined the fleet",
 			results:   []execResult{{err: errExecFailed}},
@@ -44,7 +44,7 @@ func TestPostgres_Record(t *testing.T) {
 			// events table -- so there's no tableFor validation to reject
 			// an unusual kind string here.
 			name:      "arbitrary kind strings are accepted, unlike the per-kind methods",
-			obj:       fakeObject{kind: "weird; kind", id: "n1"},
+			obj:       &fakeObject{kind: "weird; kind", id: "n1"},
 			eventType: "Whatever",
 			message:   "",
 			results:   []execResult{{tag: tagN(1)}},
@@ -55,11 +55,12 @@ func TestPostgres_Record(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			db := &fakeDB{results: tt.results}
-			p := &Postgres{pool: db}
+			g := &fakeGate{}
+			p := &Postgres{pool: db, gate: g}
 
 			err := p.Record(context.Background(), tt.obj, tt.eventType, tt.message)
 
-			tt.check(t, db, err)
+			tt.check(t, db, g, err)
 		})
 	}
 }

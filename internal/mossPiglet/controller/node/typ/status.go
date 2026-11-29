@@ -2,9 +2,9 @@ package typ
 
 import (
 	"encoding/json"
-	"maps"
 	"time"
 
+	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/meta"
 	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
 )
 
@@ -66,45 +66,53 @@ type SystemInfo struct {
 	KeeperVersion   string `json:"keeper_version"`
 }
 
+// RootFSImage is one rootfs image already present locally on a node,
+// mirroring backbone's own RootFSService.ListRootFS. Scheduling uses
+// this to prefer a node that already has a sandbox's image cached, over
+// one that would need to pull it first.
+type RootFSImage struct {
+	// Names are every reference (tag/URI) this image is known by -- what
+	// Sandbox.Image is matched against.
+	Names []string `json:"names"`
+
+	SizeBytes int64 `json:"size_bytes"`
+}
+
 // Node is everything the fleet knows about one machine running
 // backbone + the keeper agent, reported by that node's own agent.
 type Node struct {
-	ID          string            `json:"id"`
-	Labels      map[string]string `json:"labels"`
-	Capacity    Resources         `json:"capacity"`
-	Allocatable Resources         `json:"allocatable"`
-	Conditions  []Condition       `json:"conditions"`
-	Addresses   []Address         `json:"addresses"`
-	NodeInfo    SystemInfo        `json:"node_info"`
+	meta.Metadata `json:"metadata"`
+
+	Capacity    Resources   `json:"capacity"`
+	Allocatable Resources   `json:"allocatable"`
+	Conditions  []Condition `json:"conditions"`
+	Addresses   []Address   `json:"addresses"`
+	NodeInfo    SystemInfo  `json:"node_info"`
+
+	// RootFS is every rootfs image this node already has pulled locally.
+	RootFS []RootFSImage `json:"root_fs"`
 
 	// DeletionTimestamp is nil unless removal of this node has been
 	// requested.
 	DeletionTimestamp *time.Time `json:"deletion_timestamp,omitempty"`
-
-	// StateVersion is Producer's best-known current value; Writer.Update
-	// increments the stored value itself and rejects a stale one.
-	StateVersion int64 `json:"state_version"`
 }
 
-func (Node) Kind() string { return "node" }
+func (*Node) Kind() string { return "node" }
 
-func (n Node) GetID() string { return n.ID }
-
-func (n Node) GetStateVersion() int64 { return n.StateVersion }
-
-// DeepCopy returns a deep copy, so mutating it never affects n -- Labels,
-// Conditions, Addresses, and DeletionTimestamp are all copied rather than
-// shared.
-func (n Node) DeepCopy() api.Object {
-	out := n
-
-	if n.Labels != nil {
-		out.Labels = make(map[string]string, len(n.Labels))
-		maps.Copy(out.Labels, n.Labels)
-	}
+// DeepCopy returns a deep copy, so mutating it never affects n --
+// Metadata's Labels, Conditions, Addresses, and DeletionTimestamp are all
+// copied rather than shared.
+func (n *Node) DeepCopy() api.Object {
+	out := *n
+	out.Metadata = n.Metadata.Clone()
 
 	out.Conditions = append([]Condition(nil), n.Conditions...)
 	out.Addresses = append([]Address(nil), n.Addresses...)
+
+	out.RootFS = make([]RootFSImage, len(n.RootFS))
+	for i, r := range n.RootFS {
+		out.RootFS[i] = RootFSImage{Names: append([]string(nil), r.Names...), SizeBytes: r.SizeBytes}
+	}
 
 	if n.DeletionTimestamp != nil {
 		t := *n.DeletionTimestamp

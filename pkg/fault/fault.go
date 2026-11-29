@@ -24,3 +24,5 @@ var ErrNotFound = errors.New("fault: not found")
 var ErrAlreadyExists = errors.New("fault: already exists")
 
 var ErrConflict = errors.New("fault: conflict")
+
+var ErrNoFeasibleNode = errors.New("fault: no node satisfies the given affinity")

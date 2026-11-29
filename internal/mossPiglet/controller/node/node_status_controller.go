@@ -7,25 +7,29 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/riverqueue/river"
 	"github.com/sirupsen/logrus"
+	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller"
 	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/node/typ"
 	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
 	obs "github.com/tardigradeproj/sandbox-runtime/pkg/observability"
 )
 
+var _ controller.Controller = (*Controller)(nil)
+
 type Controller struct {
-	river.WorkerDefaults[typ.Node]
 	api.Storage
 }
 
-func (c *Controller) Work(ctx context.Context, job *river.Job[typ.Node]) error {
-	node := job.Args.DeepCopy().(*typ.Node)
+func (c *Controller) Sync(ctx context.Context, obj api.Object) error {
+	node := obj.DeepCopy().(*typ.Node)
 	log := logrus.WithFields(logrus.Fields{
 		obs.NodeID: node.ID,
 	})
 	if !node.DeletionTimestamp.IsZero() {
 		if err := c.Delete(ctx, node); err != nil {
+			if errors.Is(err, api.ErrNotFound) {
+				return nil
+			}
 			log.WithError(err).Error("failed to delete node")
 			return fmt.Errorf("failed to delete node: %w", err)
 		}
@@ -48,16 +52,6 @@ func (c *Controller) Work(ctx context.Context, job *river.Job[typ.Node]) error {
 		return nil
 	}
 
-	for i := range node.Conditions {
-		cond := &node.Conditions[i]
-		for _, prev := range existing.Conditions {
-			if prev.Type == cond.Type && prev.Status == cond.Status {
-				cond.LastTransitionTime = prev.LastTransitionTime
-				break
-			}
-		}
-	}
-
 	if nodeChanged(node, existing) {
 		if err := c.Update(ctx, node); err != nil {
 			if errors.Is(err, api.ErrConflict) {
@@ -68,12 +62,17 @@ func (c *Controller) Work(ctx context.Context, job *river.Job[typ.Node]) error {
 			return fmt.Errorf("failed to update node: %w", err)
 		}
 		c.recordEvent(ctx, log, node, "NodeUpdated", "node status updated")
+		log.Info("completed reconciliation, node updated")
+		return nil
 	}
+	log.Info("completed reconciliation, node didn't change")
 	return nil
 }
 
-// nodeChanged ignores LastHeartbeatTime, stamped fresh on every report
-// regardless of whether anything else did, and StateVersion.
+// nodeChanged ignores StateVersion and each Condition's timestamps --
+// LastHeartbeatTime and LastTransitionTime are both stamped fresh by
+// Produce on every report, so comparing them would always report a
+// change regardless of whether Type/Status/Reason/Message actually did.
 func nodeChanged(a, b *typ.Node) bool {
 	return !reflect.DeepEqual(sanitizeForDiff(a), sanitizeForDiff(b))
 }
@@ -84,6 +83,7 @@ func sanitizeForDiff(n *typ.Node) typ.Node {
 	out.Conditions = make([]typ.Condition, len(n.Conditions))
 	for i, cond := range n.Conditions {
 		cond.LastHeartbeatTime = time.Time{}
+		cond.LastTransitionTime = time.Time{}
 		out.Conditions[i] = cond
 	}
 	return out
