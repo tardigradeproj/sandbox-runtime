@@ -15,10 +15,10 @@ import (
 
 	"github.com/sirupsen/logrus"
 
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/cfg"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/node"
-	nodetyp "github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/node/typ"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/cfg"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/controller/node"
+	nodetyp "github.com/tardigradeproj/sandbox-runtime/internal/farm/controller/node/typ"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/storage/api"
 	v1 "github.com/tardigradeproj/sandbox-runtime/pkg/api/runtime/v1"
 	"golang.org/x/sys/unix"
 )
@@ -36,8 +36,7 @@ const (
 // Collector gathers a NodeStatus for this machine: host-level facts (CPU,
 // memory, storage, kernel/OS identity) combined with what the local
 // backbone daemon reports about sandboxes already running on it, via
-// runtime. Identity (ID, Labels) isn't observed -- it comes from cfg,
-// this node's own config file.
+// runtime.
 type Collector struct {
 	cfg     *cfg.Settings
 	runtime v1.RuntimeServiceClient
@@ -50,14 +49,7 @@ func NewCollector(settings *cfg.Settings, runtime v1.RuntimeServiceClient, rootf
 }
 
 // Collect gathers a fresh NodeStatus: identity from cfg, everything else
-// from the host and from runtime. It's a stateless snapshot -- JoinedAt
-// and condition transition times are left for whoever persists successive
-// NodeStatus values to fill in by diffing against what's already stored.
-//
-// Each aspect of status has its own setter, so one failing (e.g. the
-// backbone daemon being briefly unreachable for ListSandbox) doesn't
-// prevent the others from being reported; setter errors are reflected in
-// the Ready condition and also returned, joined, to the caller.
+// from the host and from runtime.
 func (p *Collector) Collect(ctx context.Context) (nodetyp.Node, error) {
 	now := time.Now()
 	var status nodetyp.Node

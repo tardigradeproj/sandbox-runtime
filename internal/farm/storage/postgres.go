@@ -7,8 +7,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/gate"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/gate"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/storage/api"
 )
 
 var _ api.Storage = (*Postgres)(nil)

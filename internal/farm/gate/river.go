@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/riverqueue/river"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/storage/api"
 )
 
 var _ Gate = (*River[any])(nil)

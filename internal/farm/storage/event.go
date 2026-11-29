@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/storage/api"
 )
 
 func (p *Postgres) Record(ctx context.Context, obj api.Object, eventType, message string, opts ...api.RecordOption) error {

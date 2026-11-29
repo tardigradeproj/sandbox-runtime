@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	nodetyp "github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/node/typ"
-	sandboxtyp "github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/sandbox/typ"
+	nodetyp "github.com/tardigradeproj/sandbox-runtime/internal/farm/controller/node/typ"
+	sandboxtyp "github.com/tardigradeproj/sandbox-runtime/internal/farm/controller/sandbox/typ"
 	"github.com/tardigradeproj/sandbox-runtime/pkg/fault"
 )
 

@@ -10,9 +10,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/cfg"
-	sandboxtyp "github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/sandbox/typ"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/cfg"
+	sandboxtyp "github.com/tardigradeproj/sandbox-runtime/internal/farm/controller/sandbox/typ"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/storage/api"
 	v1 "github.com/tardigradeproj/sandbox-runtime/pkg/api/runtime/v1"
 	obs "github.com/tardigradeproj/sandbox-runtime/pkg/observability"
 )

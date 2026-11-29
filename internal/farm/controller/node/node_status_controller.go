@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/controller/node/typ"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/controller"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/controller/node/typ"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/storage/api"
 	obs "github.com/tardigradeproj/sandbox-runtime/pkg/observability"
 )
 

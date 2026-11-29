@@ -9,8 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/sirupsen/logrus"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/gate"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/gate"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/storage/api"
 )
 
 func (p *Postgres) Create(ctx context.Context, obj api.Object, opts ...api.CreateOption) error {

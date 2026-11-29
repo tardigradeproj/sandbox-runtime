@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/riverqueue/river"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/gate"
-	"github.com/tardigradeproj/sandbox-runtime/internal/mossPiglet/storage/api"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/gate"
+	"github.com/tardigradeproj/sandbox-runtime/internal/farm/storage/api"
 )
 
 // Controller syncs one object of type T toward its desired state.
