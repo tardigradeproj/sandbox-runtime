@@ -22,8 +22,8 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
 
-	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/cfg"
-	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/server"
+	"github.com/tardigradeproj/sandbox-runtime/internal/cfg"
+	"github.com/tardigradeproj/sandbox-runtime/internal/server"
 	"github.com/tardigradeproj/sandbox-runtime/pkg/observability"
 )
 
