@@ -19,7 +19,7 @@ package network
 import (
 	"context"
 
-	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/cfg"
+	"github.com/tardigradeproj/sandbox-runtime/internal/cfg"
 	v1 "github.com/tardigradeproj/sandbox-runtime/pkg/api/runtime/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

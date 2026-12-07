@@ -106,7 +106,7 @@ type GRPC struct {
 // server's own identity (CertFile/KeyFile) and the CA that issues
 // client certificates it should trust (ClientCAFile). A client
 // presenting a cert that doesn't chain to ClientCAFile is refused;
-// any client that does is authorized -- see internal/backbone/server.
+// any client that does is authorized -- see internal/server.
 type TLS struct {
 	// Enabled turns on mTLS. Requires CertFile, KeyFile, and
 	// ClientCAFile to all be set, and ListenAddress to be a TCP

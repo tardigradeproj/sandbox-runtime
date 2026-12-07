@@ -85,7 +85,7 @@ func NewConsoleCmd() *cobra.Command {
 	return cmd
 }
 
-// dialTarget normalizes addr the same way internal/backbone/server's listen()
+// dialTarget normalizes addr the same way internal/server's listen()
 // does on the serving side: a bare "tcp://" prefix is stripped to a
 // plain "host:port" (grpc-go's default "dns" resolver handles an
 // IP-literal host:port target directly, no scheme needed), while

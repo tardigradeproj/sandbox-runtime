@@ -24,7 +24,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/sirupsen/logrus"
-	"github.com/tardigradeproj/sandbox-runtime/internal/backbone/cfg"
+	"github.com/tardigradeproj/sandbox-runtime/internal/cfg"
 	"github.com/tardigradeproj/sandbox-runtime/pkg/filesystem/store"
 	obs "github.com/tardigradeproj/sandbox-runtime/pkg/observability"
 	"google.golang.org/grpc/codes"
